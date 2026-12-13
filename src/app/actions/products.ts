@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ActionResult } from "@/components/ActionForm";
 import { requireOwner, requireUser } from "@/lib/auth";
-import { auditQuery, num, round2, round3, sql } from "@/lib/db";
+import { auditQuery, getSettings, num, round2, round3, sql } from "@/lib/db";
 import { toHindi } from "@/lib/hindi";
 import { UNITS } from "@/lib/i18n";
 import { formNum, formStr } from "@/lib/validate";
@@ -152,4 +152,40 @@ export async function fillMissingHindi(): Promise<ActionResult> {
   ]);
   revalidatePath("/products");
   return { ok: `✓ ${rows.length}` };
+}
+
+export type QuickProduct = { id: number; name: string; name_hi: string | null; unit: string; price: number; stock: number };
+
+/**
+ * Adds a product from the bill screen with just name, unit and rate (no stock details).
+ * A product with the same English name is reused instead of creating a duplicate.
+ */
+export async function quickAddProduct(input: { name: string; name_hi?: string; unit: string; price: number }): Promise<{ error: string } | { product: QuickProduct; existed: boolean }> {
+  const me = await requireUser();
+  const { t } = await getT();
+  const settings = await getSettings();
+  if (me.role !== "owner" && settings.staff_can_edit_rate !== "1") return { error: t("errNoRight") };
+  const name = String(input.name ?? "").trim().replace(/\s+/g, " ");
+  const unit = UNITS[input.unit] ? input.unit : "kg";
+  const price = Number(input.price);
+  if (!name) return { error: t("errNameRequired") };
+  if (!Number.isFinite(price) || price <= 0) return { error: t("errPrice") };
+
+  const [existing] = await sql`SELECT id, name, name_hi, unit, price, stock, active FROM products WHERE lower(name) = lower(${name}) ORDER BY active DESC, id LIMIT 1`;
+  if (existing) {
+    if (!existing.active) await sql`UPDATE products SET active = true, updated_at = now() WHERE id = ${existing.id}`;
+    return {
+      existed: true,
+      product: { id: existing.id, name: existing.name, name_hi: existing.name_hi, unit: existing.unit, price: num(existing.price), stock: num(existing.stock) },
+    };
+  }
+  const nameHi = String(input.name_hi ?? "").trim() || toHindi(name);
+  const rate = round2(price);
+  const [row] = await sql`INSERT INTO products (name, name_hi, unit, price) VALUES (${name}, ${nameHi}, ${unit}, ${rate}) RETURNING id`;
+  await sql.transaction([
+    sql`INSERT INTO price_history (product_id, old_price, new_price, changed_by) VALUES (${row.id}, NULL, ${rate}, ${me.id})`,
+    auditQuery(me.id, "product_create", "product", row.id, { name, name_hi: nameHi, unit, price: rate, from_bill: true }),
+  ]);
+  revalidatePath("/products");
+  return { existed: false, product: { id: row.id, name, name_hi: nameHi, unit, price: rate, stock: 0 } };
 }

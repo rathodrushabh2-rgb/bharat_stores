@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createBill, getLastRates, type BillInput, type LastRates } from "@/app/actions/bills";
+import { quickAddProduct } from "@/app/actions/products";
+import { toHindi } from "@/lib/hindi";
 import { money, qty as fmtQty } from "@/lib/format";
-import { pname, qtyUnit, SMALL_UNIT, translator, unitLabel, type Lang } from "@/lib/i18n";
+import { pname, qtyUnit, SMALL_UNIT, translator, unitLabel, UNITS, type Lang } from "@/lib/i18n";
 import { Icon } from "./Icon";
 import { lineAmount, qtyForAmount, smallQtyExtra, type SmallQtyRule } from "@/lib/pricing";
 
@@ -52,7 +54,9 @@ export function BillForm({
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
 
-  const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  // Products added from this screen join the list without a page reload.
+  const [productList, setProductList] = useState(products);
+  const productById = useMemo(() => new Map(productList.map((p) => [p.id, p])), [productList]);
 
   // Customer
   const [customerId, setCustomerId] = useState<number | null>(initialCustomerId ?? null);
@@ -108,8 +112,36 @@ export function BillForm({
   const prodResults = useMemo(() => {
     const q = prodQ.trim().toLowerCase();
     if (!q) return [];
-    return products.filter((p) => matches(`${p.name} ${p.name_hi ?? ""}`, q)).slice(0, 8);
-  }, [prodQ, products]);
+    return productList.filter((p) => matches(`${p.name} ${p.name_hi ?? ""}`, q)).slice(0, 8);
+  }, [prodQ, productList]);
+
+  // New product from the bill screen: just name, unit and rate.
+  const [np, setNp] = useState<{ name: string; name_hi: string; hiAuto: boolean; unit: string; price: string } | null>(null);
+  const [npError, setNpError] = useState("");
+  const [npPending, startNp] = useTransition();
+  const exactMatch = productList.some((p) => p.name.toLowerCase() === prodQ.trim().toLowerCase());
+  function openNewProduct() {
+    const name = prodQ.trim();
+    setNp({ name, name_hi: toHindi(name), hiAuto: true, unit: "kg", price: "" });
+    setNpError("");
+  }
+  function saveNewProduct() {
+    if (!np) return;
+    setNpError("");
+    startNp(async () => {
+      const res = await quickAddProduct({ name: np.name, name_hi: np.name_hi, unit: np.unit, price: Number(np.price) });
+      if ("error" in res) return setNpError(res.error);
+      const p = res.product;
+      setProductList((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
+      setNp(null);
+      // productById is rebuilt on the next render, so add the line with the product we already have.
+      setLines((ls) =>
+        ls.some((l) => l.productId === p.id) ? ls : [...ls, { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null }],
+      );
+      setProdQ("");
+      if (res.existed) setNpError(t("productExists"));
+    });
+  }
 
   function addProduct(p: Product) {
     setLines((ls) => {
@@ -293,6 +325,65 @@ export function BillForm({
             ))}
           </div>
         )}
+        {canEditRate && prodQ.trim() && !exactMatch && !np && (
+          <button className="btn-secondary btn-sm w-full border-dashed" onClick={openNewProduct}>
+            <Icon name="plus" size={18} /> {t("addNewProduct")}: “{prodQ.trim()}”
+          </button>
+        )}
+        {np && (
+          <div className="card space-y-3 ring-[1.5px] ring-inset ring-brand-500">
+            <div className="flex items-center justify-between">
+              <span className="h2">{t("newProduct")}</span>
+              <button className="flex h-10 w-10 items-center justify-center rounded-xl text-muted" onClick={() => setNp(null)} aria-label={t("cancel")}>
+                <Icon name="x" size={18} />
+              </button>
+            </div>
+            <div>
+              <label className="label">{t("name")} (English)</label>
+              <input
+                className="input"
+                value={np.name}
+                onChange={(e) => setNp({ ...np, name: e.target.value, name_hi: np.hiAuto ? toHindi(e.target.value) : np.name_hi })}
+                aria-label="new product name"
+              />
+            </div>
+            <div>
+              <label className="label">{t("nameHi")}</label>
+              <input className="input" value={np.name_hi} onChange={(e) => setNp({ ...np, name_hi: e.target.value, hiAuto: false })} aria-label="new product hindi name" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="label">
+                  {t("rate")} (₹/{unitLabel(np.unit, lang)})
+                </label>
+                <input
+                  className="input text-lg font-semibold"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  value={np.price}
+                  onChange={(e) => setNp({ ...np, price: e.target.value })}
+                  aria-label="new product rate"
+                />
+              </div>
+              <div>
+                <label className="label">{t("unit")}</label>
+                <select className="input" value={np.unit} onChange={(e) => setNp({ ...np, unit: e.target.value })} aria-label="new product unit">
+                  {Object.entries(UNITS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v[lang]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <button className="btn-primary w-full" disabled={npPending || !np.name.trim() || !(Number(np.price) > 0)} onClick={saveNewProduct}>
+              {npPending ? t("saving") : t("addToBill")}
+            </button>
+          </div>
+        )}
+        {npError && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">{npError}</p>}
         {!prodQ && quick.length > 0 && (
           <>
             <div className="px-1 text-sm font-medium text-muted">{t("quickAdd")}</div>
