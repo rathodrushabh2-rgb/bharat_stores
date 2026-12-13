@@ -10,7 +10,7 @@ import { parseCsv, sheetToRows } from "@/lib/sheet";
 
 export function RateUpload({ lang }: { lang: Lang }) {
   const t = translator(lang);
-  const FIELD: Record<string, string> = { price: t("price"), name: t("name"), name_hi: t("nameHi"), unit: t("unit"), cost_price: t("costPrice"), category: t("category") };
+  const FIELD: Record<string, string> = { price: t("price"), name: t("name"), name_hi: t("nameHi"), unit: t("unit"), cost_price: t("costPrice"), category: t("category"), tin_price: t("tinPrice"), tin_size: t("tinSize"), pkt_price: t("pktPrice"), pkt_size: t("pktSize") };
   const [rows, setRows] = useState<RateRow[] | null>(null);
   const [fileName, setFileName] = useState("");
   const [createNew, setCreateNew] = useState(true);
@@ -51,7 +51,7 @@ export function RateUpload({ lang }: { lang: Lang }) {
     });
   }
 
-  const fmt = (f: string, v: string | number | null) => (v === null ? "—" : f === "price" || f === "cost_price" ? money(v) : String(v));
+  const fmt = (f: string, v: string | number | null) => (v === null ? "—" : f.includes("price") ? money(v) : String(v));
 
   return (
     <div className="space-y-4">

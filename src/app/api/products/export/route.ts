@@ -11,10 +11,10 @@ function cell(v: unknown) {
 export async function GET() {
   const user = await getUser();
   if (user?.role !== "owner") return new NextResponse("Forbidden", { status: 403 });
-  const rows = await sql`SELECT id, name, name_hi, unit, price, cost_price, category FROM products WHERE active ORDER BY category NULLS LAST, name`;
+  const rows = await sql`SELECT id, name, name_hi, unit, price, cost_price, category, tin_price, tin_size, pkt_price, pkt_size FROM products WHERE active ORDER BY category NULLS LAST, name`;
   const lines = [
-    ["ID", "Name", "Hindi Name", "Unit", "Price", "Purchase Price", "Category"].join(","),
-    ...rows.map((r) => [r.id, r.name, r.name_hi, r.unit, r.price, r.cost_price, r.category].map(cell).join(",")),
+    ["ID", "Name", "Hindi Name", "Unit", "Price", "Purchase Price", "Category", "Tin Price", "Tin Size", "Packet Price", "Packet Size"].join(","),
+    ...rows.map((r) => [r.id, r.name, r.name_hi, r.unit, r.price, r.cost_price, r.category, r.tin_price, r.tin_size, r.pkt_price, r.pkt_size].map(cell).join(",")),
   ];
   const date = new Date().toISOString().slice(0, 10);
   // BOM so Excel shows Hindi correctly.

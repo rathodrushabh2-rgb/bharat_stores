@@ -10,7 +10,7 @@ export default async function NewBillPage({ searchParams }: { searchParams: Prom
   const user = await requireUser();
   const { lang, t } = await getT();
   const [products, customers, waRows, settings, frequent] = await Promise.all([
-    sql`SELECT id, name, name_hi, unit, price, stock FROM products WHERE active ORDER BY name`,
+    sql`SELECT id, name, name_hi, unit, price, stock, tin_price, tin_size, pkt_price, pkt_size FROM products WHERE active ORDER BY name`,
     sql`SELECT c.id, c.name, c.phone, c.address, c.area, coalesce(sum(l.amount), 0) AS due
         FROM customers c LEFT JOIN ledger l ON l.customer_id = c.id GROUP BY c.id ORDER BY c.name`,
     sp.wa ? sql`SELECT id, body, from_name, from_phone FROM wa_messages WHERE id = ${Number(sp.wa)} AND status = 'new'` : Promise.resolve([]),
@@ -31,7 +31,18 @@ export default async function NewBillPage({ searchParams }: { searchParams: Prom
     <div>
       <h1 className="h1 mb-3">{t("newBill")}</h1>
       <BillForm
-        products={products.map((p) => ({ id: p.id, name: p.name, name_hi: p.name_hi, unit: p.unit, price: num(p.price), stock: num(p.stock) }))}
+        products={products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          name_hi: p.name_hi,
+          unit: p.unit,
+          price: num(p.price),
+          stock: num(p.stock),
+          tin_price: p.tin_price === null ? null : num(p.tin_price),
+          tin_size: p.tin_size === null ? null : num(p.tin_size),
+          pkt_price: p.pkt_price === null ? null : num(p.pkt_price),
+          pkt_size: p.pkt_size === null ? null : num(p.pkt_size),
+        }))}
         frequent={frequent.length ? frequent.map((f) => f.product_id) : products.slice(0, 8).map((p) => p.id)}
         customers={customers.map((c) => ({ id: c.id, name: c.name, phone: c.phone, address: c.address, area: c.area, due: num(c.due) }))}
         isOwner={user.role === "owner"}

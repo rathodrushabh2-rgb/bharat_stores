@@ -11,6 +11,12 @@ import { toHindi } from "@/lib/hindi";
 import { UNITS } from "@/lib/i18n";
 import { formNum, formStr } from "@/lib/validate";
 
+/** A positive number from the form, rounded; empty or 0 means "not set". */
+function positive(v: FormDataEntryValue | null, round: (n: number) => number): number | null {
+  const n = formNum(v);
+  return n !== null && n > 0 ? round(n) : null;
+}
+
 function readProduct(fd: FormData, t: (k: Key) => string) {
   const name = formStr(fd.get("name"));
   const unit = String(fd.get("unit") ?? "kg");
@@ -28,6 +34,11 @@ function readProduct(fd: FormData, t: (k: Key) => string) {
       price: round2(price),
       cost_price: cost === null ? null : round2(cost),
       low_stock_at: round3(formNum(fd.get("low_stock_at")) ?? 0),
+      // Optional tin / packet selling (empty = not sold that way)
+      tin_price: positive(fd.get("tin_price"), round2),
+      tin_size: positive(fd.get("tin_size"), round3),
+      pkt_price: positive(fd.get("pkt_price"), round2),
+      pkt_size: positive(fd.get("pkt_size"), round3),
     },
   } as const;
 }
@@ -39,8 +50,9 @@ export async function createProduct(_: ActionResult, fd: FormData): Promise<Acti
   if ("error" in r) return { error: r.error };
   const p = r.data;
   const opening = round3(formNum(fd.get("stock")) ?? 0);
-  const [row] = await sql`INSERT INTO products (name, name_hi, category, unit, price, cost_price, stock, low_stock_at)
-    VALUES (${p.name}, ${p.name_hi}, ${p.category}, ${p.unit}, ${p.price}, ${p.cost_price}, ${opening}, ${p.low_stock_at}) RETURNING id`;
+  const [row] = await sql`INSERT INTO products (name, name_hi, category, unit, price, cost_price, stock, low_stock_at, tin_price, tin_size, pkt_price, pkt_size)
+    VALUES (${p.name}, ${p.name_hi}, ${p.category}, ${p.unit}, ${p.price}, ${p.cost_price}, ${opening}, ${p.low_stock_at},
+            ${p.tin_price}, ${p.tin_size}, ${p.pkt_price}, ${p.pkt_size}) RETURNING id`;
   await sql.transaction([
     sql`INSERT INTO price_history (product_id, old_price, new_price, changed_by) VALUES (${row.id}, NULL, ${p.price}, ${me.id})`,
     ...(opening ? [sql`INSERT INTO stock_moves (product_id, qty, reason, created_by) VALUES (${row.id}, ${opening}, 'opening', ${me.id})`] : []),
@@ -62,7 +74,8 @@ export async function updateProduct(_: ActionResult, fd: FormData): Promise<Acti
   if (!old) return { error: t("errNotFound") };
   await sql.transaction([
     sql`UPDATE products SET name = ${p.name}, name_hi = ${p.name_hi}, category = ${p.category}, unit = ${p.unit}, price = ${p.price},
-        cost_price = ${p.cost_price}, low_stock_at = ${p.low_stock_at}, active = ${active}, updated_at = now() WHERE id = ${id}`,
+        cost_price = ${p.cost_price}, low_stock_at = ${p.low_stock_at}, active = ${active},
+        tin_price = ${p.tin_price}, tin_size = ${p.tin_size}, pkt_price = ${p.pkt_price}, pkt_size = ${p.pkt_size}, updated_at = now() WHERE id = ${id}`,
     ...(num(old.price) !== p.price
       ? [sql`INSERT INTO price_history (product_id, old_price, new_price, changed_by) VALUES (${id}, ${old.price}, ${p.price}, ${me.id})`]
       : []),
@@ -77,29 +90,51 @@ export async function updateProduct(_: ActionResult, fd: FormData): Promise<Acti
 export async function updatePrices(_: ActionResult, fd: FormData): Promise<ActionResult> {
   const me = await requireOwner();
   const { t } = await getT();
-  const wanted = new Map<number, number>();
+  // Fields: price_<id> (main price), tin_<id> and pkt_<id> (tin / packet prices).
+  const wanted = { price: new Map<number, number>(), tin: new Map<number, number>(), pkt: new Map<number, number>() };
   for (const [k, v] of fd.entries()) {
-    if (!k.startsWith("price_")) continue;
+    const m = k.match(/^(price|tin|pkt)_(\d+)$/);
+    if (!m) continue;
     const n = formNum(v);
-    if (n === null || n < 0) continue;
-    wanted.set(Number(k.slice(6)), round2(n));
+    if (n === null || n < 0 || (m[1] !== "price" && n === 0)) continue;
+    wanted[m[1] as keyof typeof wanted].set(Number(m[2]), round2(n));
   }
-  if (!wanted.size) return { ok: t("noChanges") };
-  const current = await sql`SELECT id, name, price FROM products WHERE id = ANY(${[...wanted.keys()]})`;
-  const changes = current.filter((c) => num(c.price) !== wanted.get(c.id));
-  if (!changes.length) return { ok: t("noChanges") };
-  await sql.transaction(
-    changes.flatMap((c) => {
-      const np = wanted.get(c.id)!;
-      return [
+  const ids = [...new Set([...wanted.price.keys(), ...wanted.tin.keys(), ...wanted.pkt.keys()])];
+  if (!ids.length) return { ok: t("noChanges") };
+  const current = await sql`SELECT id, name, price, tin_price, pkt_price FROM products WHERE id = ANY(${ids})`;
+  const queries = [];
+  let count = 0;
+  for (const c of current) {
+    const np = wanted.price.get(c.id);
+    if (np !== undefined && np !== num(c.price)) {
+      count++;
+      queries.push(
         sql`UPDATE products SET price = ${np}, updated_at = now() WHERE id = ${c.id}`,
         sql`INSERT INTO price_history (product_id, old_price, new_price, changed_by) VALUES (${c.id}, ${c.price}, ${np}, ${me.id})`,
         auditQuery(me.id, "price_change", "product", c.id, { name: c.name, from: num(c.price), to: np }),
-      ];
-    }),
-  );
+      );
+    }
+    const nt = wanted.tin.get(c.id);
+    if (nt !== undefined && c.tin_price !== null && nt !== num(c.tin_price)) {
+      count++;
+      queries.push(
+        sql`UPDATE products SET tin_price = ${nt}, updated_at = now() WHERE id = ${c.id}`,
+        auditQuery(me.id, "price_change", "product", c.id, { name: c.name, unit: "tin", from: num(c.tin_price), to: nt }),
+      );
+    }
+    const nk = wanted.pkt.get(c.id);
+    if (nk !== undefined && c.pkt_price !== null && nk !== num(c.pkt_price)) {
+      count++;
+      queries.push(
+        sql`UPDATE products SET pkt_price = ${nk}, updated_at = now() WHERE id = ${c.id}`,
+        auditQuery(me.id, "price_change", "product", c.id, { name: c.name, unit: "packet", from: num(c.pkt_price), to: nk }),
+      );
+    }
+  }
+  if (!count) return { ok: t("noChanges") };
+  await sql.transaction(queries);
   revalidatePath("/products");
-  return { ok: `✓ ${changes.length} ${t("pricesUpdated")}` };
+  return { ok: `✓ ${count} ${t("pricesUpdated")}` };
 }
 
 export async function stockIn(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -154,7 +189,19 @@ export async function fillMissingHindi(): Promise<ActionResult> {
   return { ok: `✓ ${rows.length}` };
 }
 
-export type QuickProduct = { id: number; name: string; name_hi: string | null; unit: string; price: number; stock: number };
+export type QuickProduct = {
+  id: number;
+  name: string;
+  name_hi: string | null;
+  unit: string;
+  price: number;
+  stock: number;
+  tin_price: number | null;
+  tin_size: number | null;
+  pkt_price: number | null;
+  pkt_size: number | null;
+};
+const nn = (v: unknown) => (v === null || v === undefined ? null : num(v));
 
 /**
  * Adds a product from the bill screen with just name, unit and rate (no stock details).
@@ -171,12 +218,24 @@ export async function quickAddProduct(input: { name: string; name_hi?: string; u
   if (!name) return { error: t("errNameRequired") };
   if (!Number.isFinite(price) || price <= 0) return { error: t("errPrice") };
 
-  const [existing] = await sql`SELECT id, name, name_hi, unit, price, stock, active FROM products WHERE lower(name) = lower(${name}) ORDER BY active DESC, id LIMIT 1`;
+  const [existing] = await sql`SELECT id, name, name_hi, unit, price, stock, active, tin_price, tin_size, pkt_price, pkt_size
+                               FROM products WHERE lower(name) = lower(${name}) ORDER BY active DESC, id LIMIT 1`;
   if (existing) {
     if (!existing.active) await sql`UPDATE products SET active = true, updated_at = now() WHERE id = ${existing.id}`;
     return {
       existed: true,
-      product: { id: existing.id, name: existing.name, name_hi: existing.name_hi, unit: existing.unit, price: num(existing.price), stock: num(existing.stock) },
+      product: {
+        id: existing.id,
+        name: existing.name,
+        name_hi: existing.name_hi,
+        unit: existing.unit,
+        price: num(existing.price),
+        stock: num(existing.stock),
+        tin_price: nn(existing.tin_price),
+        tin_size: nn(existing.tin_size),
+        pkt_price: nn(existing.pkt_price),
+        pkt_size: nn(existing.pkt_size),
+      },
     };
   }
   const nameHi = String(input.name_hi ?? "").trim() || toHindi(name);
@@ -187,5 +246,8 @@ export async function quickAddProduct(input: { name: string; name_hi?: string; u
     auditQuery(me.id, "product_create", "product", row.id, { name, name_hi: nameHi, unit, price: rate, from_bill: true }),
   ]);
   revalidatePath("/products");
-  return { existed: false, product: { id: row.id, name, name_hi: nameHi, unit, price: rate, stock: 0 } };
+  return {
+    existed: false,
+    product: { id: row.id, name, name_hi: nameHi, unit, price: rate, stock: 0, tin_price: null, tin_size: null, pkt_price: null, pkt_size: null },
+  };
 }

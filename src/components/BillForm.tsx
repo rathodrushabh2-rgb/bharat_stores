@@ -2,15 +2,27 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { createBill, getLastRates, type BillInput, type LastRates } from "@/app/actions/bills";
+import { createBill, getLastRates, type BillInput, type LastRates, type Pack } from "@/app/actions/bills";
 import { quickAddProduct } from "@/app/actions/products";
 import { toHindi } from "@/lib/hindi";
 import { money, qty as fmtQty } from "@/lib/format";
 import { pname, qtyUnit, SMALL_UNIT, translator, unitLabel, UNITS, type Lang } from "@/lib/i18n";
 import { Icon } from "./Icon";
-import { lineAmount, qtyForAmount, smallQtyExtra, type SmallQtyRule } from "@/lib/pricing";
+import { lineAmount, qtyForAmount, rateKey, smallQtyExtra, type SmallQtyRule } from "@/lib/pricing";
 
-type Product = { id: number; name: string; name_hi: string | null; unit: string; price: number; stock: number };
+type Product = {
+  id: number;
+  name: string;
+  name_hi: string | null;
+  unit: string;
+  price: number;
+  stock: number;
+  /** Loose goods can also be sold as a tin or packet, with its own price and size (in the product's unit). */
+  tin_price: number | null;
+  tin_size: number | null;
+  pkt_price: number | null;
+  pkt_size: number | null;
+};
 type Customer = { id: number; name: string; phone: string | null; address: string | null; area: string | null; due: number };
 /**
  * qty is always in the product's own unit (kg, litre, pcs…); `small` only changes how it is typed (g, ml).
@@ -18,7 +30,25 @@ type Customer = { id: number; name: string; phone: string | null; address: strin
  * byAmount: quantity is entered as money (typed) and the weight is worked out.
  * override: amount typed by hand for this line; the weight stays as it is.
  */
-type Line = { productId: number; qty: number; price: number; small: boolean; byAmount: boolean; typed: number | null; override: number | null };
+type Line = {
+  productId: number;
+  qty: number;
+  price: number;
+  small: boolean;
+  byAmount: boolean;
+  typed: number | null;
+  override: number | null;
+  /** Sold as tins/packets: qty counts them and price is per tin/packet. */
+  pack: Pack | null;
+};
+
+/** List price for the way the item is sold (null: no tin/packet price set yet). */
+function listFor(p: Product, pack: Pack | null): number | null {
+  if (pack === "tin") return p.tin_price;
+  if (pack === "packet") return p.pkt_price;
+  return p.price;
+}
+const packSize = (p: Product, pack: Pack | null) => (pack === "tin" ? p.tin_size : pack === "packet" ? p.pkt_size : null);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -84,24 +114,28 @@ export function BillForm({
   }, [customerId]);
   const hasLastRates = Object.keys(lastRates).length > 0;
 
-  const rateFor = (p: Product, useOld: boolean) => (useOld && lastRates[p.id] ? lastRates[p.id].price : p.price);
+  /** Rate for a product sold a given way: this customer's last rate (when old rates are on), else the list rate. */
+  const rateFor = (p: Product, useOld: boolean, pack: Pack | null = null, fallback = 0) => {
+    const last = lastRates[rateKey(p.id, pack ?? p.unit)];
+    return useOld && last ? last.price : (listFor(p, pack) ?? fallback);
+  };
 
   /** New base rate for a line; a "weigh by ₹" line keeps its money and re-works the weight. */
   const withPrice = (l: Line, price: number): Line => {
     const p = productById.get(l.productId)!;
-    const qty = l.byAmount && l.typed ? qtyForAmount(l.typed, price, p.unit, rule) : l.qty;
+    const qty = !l.pack && l.byAmount && l.typed ? qtyForAmount(l.typed, price, p.unit, rule) : l.qty;
     return { ...l, price, qty, override: null };
   };
 
   function setOldRates(on: boolean) {
     setOldOn(on);
-    setLines((ls) => ls.map((l) => withPrice(l, rateFor(productById.get(l.productId)!, on))));
+    setLines((ls) => ls.map((l) => withPrice(l, rateFor(productById.get(l.productId)!, on, l.pack, l.price))));
   }
 
   function changeCustomer(id: number | null) {
     if (oldOn) {
       setOldOn(false);
-      setLines((ls) => ls.map((l) => withPrice(l, productById.get(l.productId)!.price)));
+      setLines((ls) => ls.map((l) => withPrice(l, listFor(productById.get(l.productId)!, l.pack) ?? l.price)));
     }
     setCustomerId(id);
   }
@@ -136,7 +170,7 @@ export function BillForm({
       setNp(null);
       // productById is rebuilt on the next render, so add the line with the product we already have.
       setLines((ls) => [
-        { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null },
+        { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null, pack: null },
         ...ls.filter((l) => l.productId !== p.id),
       ]);
       setProdQ("");
@@ -151,7 +185,7 @@ export function BillForm({
       const old = ls.find((l) => l.productId === p.id);
       const line: Line = old
         ? { ...old, qty: round3(old.qty + (old.small ? 0.1 : 1)), byAmount: false, typed: null, override: null }
-        : { productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null };
+        : { productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null, pack: null };
       return [line, ...ls.filter((l) => l.productId !== p.id)];
     });
     setProdQ("");
@@ -186,10 +220,36 @@ export function BillForm({
       }),
     );
 
+  /** Kg / g / ₹ on a line: back to the product's own unit (from a tin/packet the rate and qty reset). */
+  function chooseLoose(i: number, how: "big" | "small" | "money") {
+    setLines((ls) =>
+      ls.map((l, j) => {
+        if (j !== i) return l;
+        const p = productById.get(l.productId)!;
+        const base = l.pack ? { pack: null, qty: 1, price: rateFor(p, oldOn), override: null } : {};
+        if (how === "money") {
+          const next = { ...l, ...base, byAmount: true, small: false };
+          return { ...next, typed: l.pack ? null : (l.typed ?? (calc(l).amount || null)) };
+        }
+        return { ...l, ...base, byAmount: false, typed: null, small: how === "small" };
+      }),
+    );
+  }
+  /** Tin / packet on a line: counted in pieces at the tin/packet rate. */
+  function choosePack(i: number, pack: Pack) {
+    setLines((ls) =>
+      ls.map((l, j) => {
+        if (j !== i || l.pack === pack) return l;
+        const p = productById.get(l.productId)!;
+        return { ...l, pack, qty: 1, price: rateFor(p, oldOn, pack, 0), small: false, byAmount: false, typed: null, override: null };
+      }),
+    );
+  }
+
   /** Effective rate (with small-quantity extra) and amount of a line. */
   const calc = (l: Line) => {
     const p = productById.get(l.productId)!;
-    const extra = smallQtyExtra(p.unit, l.qty || 0, rule);
+    const extra = l.pack ? 0 : smallQtyExtra(p.unit, l.qty || 0, rule);
     const rate = round2(l.price + extra);
     const auto = lineAmount(l.qty || 0, rate, l.byAmount ? l.typed : null);
     return { extra, rate, auto, amount: l.override ?? auto };
@@ -210,6 +270,8 @@ export function BillForm({
     setError("");
     if (!lines.length) return setError(t("noItems"));
     if ((mode === "credit" || mode === "partial") && !hasCustomer) return setError(t("creditNeedsCustomer"));
+    const noRate = lines.find((l) => l.pack && !(l.price > 0));
+    if (noRate) return setError(`${t("errPrice")}: ${pname(productById.get(noRate.productId)!, lang)}`);
     start(async () => {
       const res = await createBill({
         customerId,
@@ -221,6 +283,7 @@ export function BillForm({
           price: l.price,
           amount: l.override ?? (l.byAmount ? l.typed : null),
           amountOverride: l.override !== null,
+          pack: l.pack,
         })),
         discount,
         paymentMode: mode,
@@ -440,11 +503,15 @@ export function BillForm({
           {lines.map((l, i) => {
             const p = productById.get(l.productId)!;
             const smallUnit = SMALL_UNIT[p.unit];
+            const unit = l.pack ?? p.unit;
             const factor = l.small ? 1000 : 1;
             const shown = round3(l.qty * factor);
             const step = l.small ? 50 : 1;
-            const last = lastRates[p.id];
-            const changed = l.price !== p.price;
+            const last = lastRates[rateKey(p.id, unit)];
+            const list = listFor(p, l.pack);
+            const changed = list !== null && l.price !== list;
+            const needsRate = !!l.pack && list === null;
+            const size = packSize(p, l.pack);
             const { extra, rate, auto, amount } = calc(l);
             const overridden = l.override !== null;
             return (
@@ -453,7 +520,8 @@ export function BillForm({
                   <div className="min-w-0">
                     <div className="text-lg font-semibold leading-tight">{pname(p, lang)}</div>
                     <div className="text-[13px] text-muted">
-                      {lang === "hi" ? p.name : p.name_hi} · {money(l.price)}/{unitLabel(p.unit, lang)}
+                      {lang === "hi" ? p.name : p.name_hi} · {money(l.price)}/{unitLabel(unit, lang)}
+                      {l.pack && size ? ` · 1 ${unitLabel(l.pack, lang)} = ${qtyUnit(size, p.unit, lang)}` : ""}
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
@@ -466,21 +534,32 @@ export function BillForm({
 
                 <div className="flex flex-wrap items-center gap-2">
                   {smallUnit ? (
-                    <div className="seg w-[168px] grid-cols-3">
-                      <button className={seg(!l.byAmount && !l.small)} onClick={() => updateLine(i, { byAmount: false, typed: null, small: false })}>
+                    // kg | g | ₹ | tin | packet — how this item is sold on this bill.
+                    <div className="seg w-full grid-cols-5">
+                      <button className={seg(!l.pack && !l.byAmount && !l.small)} onClick={() => chooseLoose(i, "big")}>
                         {unitLabel(p.unit, lang)}
                       </button>
-                      <button className={seg(!l.byAmount && l.small)} onClick={() => updateLine(i, { byAmount: false, typed: null, small: true })}>
+                      <button className={seg(!l.pack && !l.byAmount && l.small)} onClick={() => chooseLoose(i, "small")}>
                         {unitLabel(smallUnit, lang)}
                       </button>
-                      <button className={seg(l.byAmount)} onClick={() => updateLine(i, { byAmount: true, typed: l.typed ?? (amount || null) })}>
+                      <button className={seg(!l.pack && l.byAmount)} onClick={() => chooseLoose(i, "money")}>
                         ₹
                       </button>
+                      {(["tin", "packet"] as const).map((pk) => (
+                        <button
+                          key={pk}
+                          className={`${seg(l.pack === pk)} disabled:opacity-40`}
+                          disabled={!canEditRate && listFor(p, pk) === null}
+                          onClick={() => choosePack(i, pk)}
+                        >
+                          {unitLabel(pk, lang)}
+                        </button>
+                      ))}
                     </div>
                   ) : (
                     <span className="rounded-xl bg-ground px-3 py-2 text-sm">{unitLabel(p.unit, lang)}</span>
                   )}
-                  {l.byAmount ? (
+                  {!l.pack && l.byAmount ? (
                     <label className="input flex min-w-[120px] flex-1 items-center gap-1 text-lg font-semibold">
                       ₹
                       <input
@@ -516,7 +595,7 @@ export function BillForm({
                   )}
                 </div>
 
-                {l.byAmount && l.qty > 0 && (
+                {!l.pack && l.byAmount && l.qty > 0 && (
                   <div className="rounded-xl bg-green-50 px-3 py-2 text-[15px] font-semibold text-green-700">= {qtyUnit(l.qty, p.unit, lang)}</div>
                 )}
                 {extra > 0 && (
@@ -525,18 +604,21 @@ export function BillForm({
                   </div>
                 )}
 
+                {needsRate && canEditRate && (
+                  <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">{t("packRateHint")}</div>
+                )}
                 {canEditRate && (
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="text-muted">
-                      {t("rate")}/{unitLabel(p.unit, lang)}
+                      {t("rate")}/{unitLabel(unit, lang)}
                     </span>
                     <input
-                      className={`input min-h-[40px] w-20 px-2 text-right ${changed ? "border-purple-600 font-bold text-purple-700" : ""}`}
+                      className={`input min-h-[40px] w-20 px-2 text-right ${changed ? "border-purple-600 font-bold text-purple-700" : ""} ${needsRate ? "border-amber-600 ring-4 ring-amber-100" : ""}`}
                       type="number"
                       inputMode="decimal"
                       step="0.01"
                       min="0"
-                      value={l.price}
+                      value={needsRate && !l.price ? "" : l.price}
                       onChange={(e) => setPrice(i, Number(e.target.value))}
                       aria-label="rate"
                     />
@@ -561,8 +643,8 @@ export function BillForm({
                       </button>
                     )}
                     {changed && (
-                      <button className="rounded-full bg-purple-50 px-3 py-1 font-semibold text-purple-700" onClick={() => setPrice(i, p.price)}>
-                        {t("listRate")}: {money(p.price)}
+                      <button className="rounded-full bg-purple-50 px-3 py-1 font-semibold text-purple-700" onClick={() => setPrice(i, list!)}>
+                        {t("listRate")}: {money(list!)}
                       </button>
                     )}
                     {last && last.price !== l.price && (

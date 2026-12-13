@@ -39,3 +39,6 @@ export function lineAmount(qty: number, rate: number, typedAmount?: number | nul
   if (typedAmount && typedAmount > 0 && Math.abs(typedAmount - qty * rate) <= rate * 0.0005 + 0.01) return round2(typedAmount);
   return exact;
 }
+
+/** Key for a customer's last rates: one per product and selling unit ("12:kg", "12:tin"). */
+export const rateKey = (productId: number, unit: string) => `${productId}:${unit}`;

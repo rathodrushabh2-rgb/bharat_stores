@@ -43,6 +43,10 @@ const HEADERS: Record<keyof RateRow, string[]> = {
   price: ["price", "rate", "selling price", "sale price", "mrp", "भाव", "रेट", "बेचने का भाव"],
   cost_price: ["purchase price", "cost", "cost price", "buying price", "purchase rate", "खरीद भाव"],
   category: ["category", "group", "श्रेणी"],
+  tin_price: ["tin price", "tin rate", "टिन का भाव", "टिन भाव"],
+  tin_size: ["tin size", "tin kg", "tin weight", "टिन में कितना"],
+  pkt_price: ["packet price", "pkt price", "packet rate", "पैकेट का भाव", "पैकेट भाव"],
+  pkt_size: ["packet size", "pkt size", "packet kg", "packet weight", "पैकेट में कितना"],
 };
 
 function toNum(v: unknown): number | null {
@@ -76,6 +80,10 @@ export function sheetToRows(sheet: unknown[][]): RateRow[] {
       price: toNum(get(r, "price")),
       cost_price: toNum(get(r, "cost_price")),
       category: str(get(r, "category")),
+      tin_price: toNum(get(r, "tin_price")),
+      tin_size: toNum(get(r, "tin_size")),
+      pkt_price: toNum(get(r, "pkt_price")),
+      pkt_size: toNum(get(r, "pkt_size")),
     };
   });
 }

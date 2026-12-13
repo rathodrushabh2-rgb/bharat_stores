@@ -97,6 +97,13 @@ ALTER TABLE bill_items ADD COLUMN IF NOT EXISTS list_price NUMERIC(12,2);
 ALTER TABLE products ALTER COLUMN unit SET DEFAULT 'kg';
 -- Extra ₹/kg added for small quantities (rate = base rate + small_qty_extra).
 ALTER TABLE bill_items ADD COLUMN IF NOT EXISTS small_qty_extra NUMERIC(12,2) NOT NULL DEFAULT 0;
+-- Loose goods also sold packed: price per tin / packet and its size in the product's unit (e.g. 15 kg).
+ALTER TABLE products ADD COLUMN IF NOT EXISTS tin_price NUMERIC(12,2);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS tin_size NUMERIC(12,3);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS pkt_price NUMERIC(12,2);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS pkt_size NUMERIC(12,3);
+-- For tin/packet lines: quantity in the product's own unit, used for stock (0 when the size is unknown).
+ALTER TABLE bill_items ADD COLUMN IF NOT EXISTS base_qty NUMERIC(12,3);
 
 CREATE TABLE IF NOT EXISTS stock_moves (
   id          SERIAL PRIMARY KEY,

@@ -18,6 +18,7 @@ Works on any phone browser (Hindi + English) and can be added to the home screen
 | **Change prices** (owner) | Products → **₹ भाव बदलें** → edit prices → Save. Every change is kept in history. |
 | **Update many prices from Excel** (owner) | Products → **⬆️ रेट लिस्ट अपलोड** → download the current list → change prices / add rows in Excel → upload (.xlsx or .csv) → check the preview → **बदलाव लागू करें**. Rows are matched by ID, else by English name. |
 | **Hindi names** | Type the English name; the Hindi name fills itself (dictionary of grocery words + phonetic spelling). Correct it if needed. "बाकी हिंदी नाम भरें" fills old products. |
+| **Tin / packet** | Loose items (KG/litre) can also be sold as **टिन** or **पैकेट**. Set tin/packet price and size (e.g. 15 kg) in the product (or upload columns *Tin Price, Tin Size, Packet Price, Packet Size*). On a bill tap टिन/पैकेट and count pieces; stock goes down by the size. If no tin/packet price is set yet, the owner types it on the bill and it is saved to the product. |
 | **Grams** | On a bill, tap **ग्राम** next to a KG item and type 300 for 300 g (same for ml). |
 | **"₹30 ki cheeni"** | Tap **₹** next to a KG item and type the money; the weight is worked out. |
 | **Small quantity charge** | KG items of 250 g or less cost ₹4/kg more (both changeable in Settings). Applies to "by ₹" too. |

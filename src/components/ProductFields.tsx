@@ -38,6 +38,27 @@ export function ProductFields({ p, t, lang, isNew }: { p?: Row; t: (k: Key) => s
         <label className="label">{t("lowStockAt")}</label>
         <input name="low_stock_at" type="number" step="0.001" min="0" inputMode="decimal" className="input" defaultValue={p?.low_stock_at ?? 0} />
       </div>
+      <details className="col-span-2 rounded-2xl bg-ground p-3" open={!!(p?.tin_price || p?.pkt_price)}>
+        <summary className="cursor-pointer text-sm font-semibold">{t("packSection")}</summary>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">{t("tinPrice")}</label>
+            <input name="tin_price" type="number" step="0.01" min="0" inputMode="decimal" className="input" defaultValue={p?.tin_price ?? ""} />
+          </div>
+          <div>
+            <label className="label">{t("tinSize")} (kg / L)</label>
+            <input name="tin_size" type="number" step="0.001" min="0" inputMode="decimal" className="input" defaultValue={p?.tin_size ?? ""} placeholder="15" />
+          </div>
+          <div>
+            <label className="label">{t("pktPrice")}</label>
+            <input name="pkt_price" type="number" step="0.01" min="0" inputMode="decimal" className="input" defaultValue={p?.pkt_price ?? ""} />
+          </div>
+          <div>
+            <label className="label">{t("pktSize")} (kg / L)</label>
+            <input name="pkt_size" type="number" step="0.001" min="0" inputMode="decimal" className="input" defaultValue={p?.pkt_size ?? ""} placeholder="1" />
+          </div>
+        </div>
+      </details>
       {!isNew && (
         <label className="col-span-2 flex items-center gap-2">
           <input type="checkbox" name="active" defaultChecked={p?.active} className="h-5 w-5" /> {t("active")}

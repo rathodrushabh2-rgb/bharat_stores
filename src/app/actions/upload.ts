@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireOwner } from "@/lib/auth";
-import { auditQuery, num, round2, sql } from "@/lib/db";
+import { auditQuery, num, round2, round3, sql } from "@/lib/db";
 import { toHindi } from "@/lib/hindi";
 import type { Key } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
@@ -16,14 +16,37 @@ export type RateRow = {
   price: number | null;
   cost_price: number | null;
   category: string | null;
+  tin_price?: number | null;
+  tin_size?: number | null;
+  pkt_price?: number | null;
+  pkt_size?: number | null;
 };
 
-type Product = { id: number; name: string; name_hi: string | null; unit: string; price: number; cost_price: number | null; category: string | null };
+type Product = {
+  id: number;
+  name: string;
+  name_hi: string | null;
+  unit: string;
+  price: number;
+  cost_price: number | null;
+  category: string | null;
+  tin_price: number | null;
+  tin_size: number | null;
+  pkt_price: number | null;
+  pkt_size: number | null;
+};
+const PACK_FIELDS = ["tin_price", "tin_size", "pkt_price", "pkt_size"] as const;
+const nn = (v: unknown) => (v === null || v === undefined ? null : num(v));
+/** Optional pack value from a cell: empty keeps the old value; 0 clears it. */
+function packValue(v: number | null | undefined, old: number | null, round: (n: number) => number): number | null {
+  if (v === null || v === undefined || !Number.isFinite(v) || v < 0) return old; // blank or unreadable: keep
+  return v > 0 ? round(v) : null;
+}
 type Change = { field: string; from: string | number | null; to: string | number | null };
 
 export type UploadPlan = {
   updates: { id: number; name: string; changes: Change[] }[];
-  creates: { name: string; name_hi: string; unit: string; price: number; cost_price: number | null; category: string | null }[];
+  creates: (Omit<Product, "id">)[];
   errors: { row: number; message: string }[];
   unchanged: number;
 };
@@ -45,8 +68,20 @@ function normUnit(u: string | null): string | null | undefined {
 }
 
 async function makePlan(rows: RateRow[], createNew: boolean, t: (k: Key) => string): Promise<{ plan: UploadPlan; final: Product[] }> {
-  const existing = (await sql`SELECT id, name, name_hi, unit, price, cost_price, category FROM products`).map(
-    (p): Product => ({ id: p.id, name: p.name, name_hi: p.name_hi, unit: p.unit, price: num(p.price), cost_price: p.cost_price === null ? null : num(p.cost_price), category: p.category }),
+  const existing = (await sql`SELECT id, name, name_hi, unit, price, cost_price, category, tin_price, tin_size, pkt_price, pkt_size FROM products`).map(
+    (p): Product => ({
+      id: p.id,
+      name: p.name,
+      name_hi: p.name_hi,
+      unit: p.unit,
+      price: num(p.price),
+      cost_price: nn(p.cost_price),
+      category: p.category,
+      tin_price: nn(p.tin_price),
+      tin_size: nn(p.tin_size),
+      pkt_price: nn(p.pkt_price),
+      pkt_size: nn(p.pkt_size),
+    }),
   );
   const byId = new Map(existing.map((p) => [p.id, p]));
   const byName = new Map(existing.map((p) => [p.name.trim().toLowerCase(), p]));
@@ -88,9 +123,13 @@ async function makePlan(rows: RateRow[], createNew: boolean, t: (k: Key) => stri
         price: r.price !== null ? round2(r.price) : match.price,
         cost_price: r.cost_price !== null && Number.isFinite(r.cost_price) ? round2(r.cost_price) : match.cost_price,
         category: r.category?.trim() || match.category,
+        tin_price: packValue(r.tin_price, match.tin_price, round2),
+        tin_size: packValue(r.tin_size, match.tin_size, round3),
+        pkt_price: packValue(r.pkt_price, match.pkt_price, round2),
+        pkt_size: packValue(r.pkt_size, match.pkt_size, round3),
       };
       const changes: Change[] = [];
-      for (const f of ["price", "name", "name_hi", "unit", "cost_price", "category"] as const) {
+      for (const f of ["price", "name", "name_hi", "unit", "cost_price", "category", ...PACK_FIELDS] as const) {
         if (next[f] !== match[f]) changes.push({ field: f, from: match[f], to: next[f] });
       }
       if (changes.length) {
@@ -119,6 +158,10 @@ async function makePlan(rows: RateRow[], createNew: boolean, t: (k: Key) => stri
       price: round2(r.price),
       cost_price: r.cost_price !== null && Number.isFinite(r.cost_price) ? round2(r.cost_price) : null,
       category: r.category?.trim() || null,
+      tin_price: packValue(r.tin_price, null, round2),
+      tin_size: packValue(r.tin_size, null, round3),
+      pkt_price: packValue(r.pkt_price, null, round2),
+      pkt_size: packValue(r.pkt_size, null, round3),
     });
   });
   return { plan, final };
@@ -153,18 +196,22 @@ export async function applyRateUpload(rows: RateRow[], createNew: boolean): Prom
               JOIN jsonb_to_recordset(${upd}::jsonb) AS x(id int, price numeric) ON p.id = x.id
               WHERE p.price <> x.price`,
           sql`UPDATE products p SET name = x.name, name_hi = x.name_hi, unit = x.unit, price = x.price,
-                cost_price = x.cost_price, category = x.category, updated_at = now()
+                cost_price = x.cost_price, category = x.category, tin_price = x.tin_price, tin_size = x.tin_size,
+                pkt_price = x.pkt_price, pkt_size = x.pkt_size, updated_at = now()
               FROM jsonb_to_recordset(${upd}::jsonb)
-                AS x(id int, name text, name_hi text, unit text, price numeric, cost_price numeric, category text)
+                AS x(id int, name text, name_hi text, unit text, price numeric, cost_price numeric, category text,
+                     tin_price numeric, tin_size numeric, pkt_price numeric, pkt_size numeric)
               WHERE p.id = x.id`,
         ]
       : []),
     ...(plan.creates.length
       ? [
           sql`WITH ins AS (
-                INSERT INTO products (name, name_hi, unit, price, cost_price, category)
-                SELECT x.name, x.name_hi, x.unit, x.price, x.cost_price, x.category
-                FROM jsonb_to_recordset(${ins}::jsonb) AS x(name text, name_hi text, unit text, price numeric, cost_price numeric, category text)
+                INSERT INTO products (name, name_hi, unit, price, cost_price, category, tin_price, tin_size, pkt_price, pkt_size)
+                SELECT x.name, x.name_hi, x.unit, x.price, x.cost_price, x.category, x.tin_price, x.tin_size, x.pkt_price, x.pkt_size
+                FROM jsonb_to_recordset(${ins}::jsonb)
+                  AS x(name text, name_hi text, unit text, price numeric, cost_price numeric, category text,
+                       tin_price numeric, tin_size numeric, pkt_price numeric, pkt_size numeric)
                 RETURNING id, price)
               INSERT INTO price_history (product_id, old_price, new_price, changed_by) SELECT id, NULL, price, ${me.id} FROM ins`,
         ]
