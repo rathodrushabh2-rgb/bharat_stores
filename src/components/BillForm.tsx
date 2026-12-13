@@ -314,7 +314,7 @@ export function BillForm({
           amount: l.override ?? (l.byAmount ? l.typed : null),
           amountOverride: l.override !== null,
           pack: l.pack,
-          count: l.pack ? 1 : l.count,
+          count: l.pack ? 1 : l.count || 1,
         })),
         discount,
         paymentMode: mode,
@@ -680,8 +680,11 @@ export function BillForm({
                       inputMode="numeric"
                       min="1"
                       step="1"
-                      value={l.count}
-                      onChange={(e) => updateLine(i, { count: Math.max(1, Math.floor(Number(e.target.value) || 1)), override: null })}
+                      value={l.count || ""}
+                      placeholder="1"
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => updateLine(i, { count: Math.max(0, Math.floor(Number(e.target.value) || 0)), override: null })}
+                      onBlur={() => { if (!l.count) updateLine(i, { count: 1 }); }}
                       aria-label="packs"
                       enterKeyHint="done"
                       onKeyDown={enterAdds}
