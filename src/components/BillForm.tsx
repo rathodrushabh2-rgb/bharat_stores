@@ -208,6 +208,14 @@ export function BillForm({
     setEditing(null);
     backToSearch();
   }
+  /** The keypad's Done / Go / Enter key adds the open item. */
+  function enterAdds(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.currentTarget.blur();
+      finishItem();
+    }
+  }
 
   // After an item is added, bring the product search back into view, ready for the next item.
   const searchSection = useRef<HTMLElement>(null);
@@ -317,6 +325,8 @@ export function BillForm({
   }
 
   const openLine = lines.find((l) => l.productId === editing) ?? null;
+  // Height of the on-screen keyboard (0 when closed), so the bottom bar can sit just above it.
+  const keyboard = useKeyboardInset();
   const inCart = new Set(lines.map((l) => l.productId));
   const quick = frequent.map((id) => productById.get(id)).filter((p): p is Product => !!p && !inCart.has(p.id)).slice(0, 8);
   const seg = (on: boolean) => `seg-btn ${on ? "seg-dark" : ""}`;
@@ -621,6 +631,8 @@ export function BillForm({
                         value={l.typed ?? ""}
                         onChange={(e) => setTyped(i, Number(e.target.value))}
                         aria-label="amount in rupees"
+                        enterKeyHint="done"
+                        onKeyDown={enterAdds}
                       />
                     </label>
                   ) : (
@@ -637,6 +649,8 @@ export function BillForm({
                         value={Number.isFinite(shown) ? shown : ""}
                         onChange={(e) => setQty(i, round3(Number(e.target.value) / factor))}
                         aria-label="quantity"
+                        enterKeyHint="done"
+                        onKeyDown={enterAdds}
                       />
                       <button className="btn-secondary w-11 shrink-0 px-0 text-xl" onClick={() => setQty(i, round3((shown + step) / factor))} aria-label="+">
                         +
@@ -671,6 +685,8 @@ export function BillForm({
                       value={needsRate && !l.price ? "" : l.price}
                       onChange={(e) => setPrice(i, Number(e.target.value))}
                       aria-label="rate"
+                        enterKeyHint="done"
+                        onKeyDown={enterAdds}
                     />
                     <span className="ml-auto text-muted">{t("amount")} ₹</span>
                     <input
@@ -682,6 +698,8 @@ export function BillForm({
                       value={amount}
                       onChange={(e) => updateLine(i, { override: e.target.value === "" ? 0 : Number(e.target.value) })}
                       aria-label="line amount"
+                        enterKeyHint="done"
+                        onKeyDown={enterAdds}
                     />
                   </div>
                 )}
@@ -704,6 +722,9 @@ export function BillForm({
                     )}
                   </div>
                 )}
+                <button className="btn-green w-full" onClick={finishItem}>
+                  <Icon name="check" size={20} /> {t("addItem")}
+                </button>
               </div>
             );
           })}
@@ -752,7 +773,11 @@ export function BillForm({
 
       {/* Bottom bar (above the tabs): "Add" while an item is open, otherwise the total and "Save bill".
           Hidden while the new-product form is open; that form has its own buttons. */}
-      <div className={`fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-10 ${np ? "hidden" : ""}`}>
+      <div
+        className={`fixed inset-x-0 z-30 ${keyboard ? "" : "bottom-[calc(76px+env(safe-area-inset-bottom))]"} ${np ? "hidden" : ""}`}
+        style={keyboard ? { bottom: keyboard } : undefined}
+        data-testid="bottom-bar"
+      >
         <div className="mx-auto max-w-2xl rounded-t-3xl bg-white px-4 pb-3 pt-3 shadow-[0_-6px_20px_rgba(28,34,48,0.08)]">
           {error && <p className="mb-2 rounded-xl bg-red-600 p-2 text-center text-sm font-semibold text-white">{error}</p>}
           {openLine ? (
@@ -783,4 +808,28 @@ export function BillForm({
       </div>
     </div>
   );
+}
+
+/**
+ * Height of the on-screen keyboard in px (0 when closed). Phones shrink the visible area when the
+ * keyboard opens but keep fixed elements at the bottom of the page, behind the keyboard.
+ */
+function useKeyboardInset() {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const hidden = window.innerHeight - vv.height - vv.offsetTop;
+      setInset(hidden > 120 ? Math.round(hidden) : 0); // ignore small changes like the address bar
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+  return inset;
 }
