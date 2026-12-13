@@ -12,7 +12,7 @@ Works on any phone browser (Hindi + English) and can be added to the home screen
 
 | Who | What they do |
 |-----|--------------|
-| **Owner (outside the shop)** | Home → **+ नया बिल** → choose customer → add items → payment (नकद / UPI / उधार / थोड़ा जमा) → Save. |
+| **Owner (outside the shop)** | Home → **+ नया बिल** → choose customer → search an item → set quantity / किलो-ग्राम-₹-टिन-पैकेट → **✓ जोड़ें** → next item … → payment (नकद / UPI / उधार / थोड़ा जमा) → **बिल सेव करें**. Home delivery is selected by default. Tap an added item to change it. |
 | **Staff at the shop** | Turn on **new order alerts** once on the shop phone (banner at the top, or menu → alerts). Every new bill rings the phone like a message, even when locked. Tap it → **प्रिंट** → pack → **पैक हो गया** → deliver → **दे दिया**. As a backup the app also checks every 10 minutes (not 11 PM–9 AM, changeable in Settings) and whenever it is opened. |
 | **Customer pays udhaar** | Customers → customer → **पैसे मिले** → amount → Save. |
 | **Change prices** (owner) | Products → **₹ भाव बदलें** → edit prices → Save. Every change is kept in history. |

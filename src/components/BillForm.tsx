@@ -140,8 +140,9 @@ export function BillForm({
     setCustomerId(id);
   }
 
-  // Items
+  // Items. One item at a time is open for editing; the rest are folded into one-line rows.
   const [lines, setLines] = useState<Line[]>([]);
+  const [editing, setEditing] = useState<number | null>(null);
   const [prodQ, setProdQ] = useState("");
   const prodResults = useMemo(() => {
     const q = prodQ.trim().toLowerCase();
@@ -175,7 +176,7 @@ export function BillForm({
       ]);
       setProdQ("");
       if (res.existed) setNpError(t("productExists"));
-      backToSearch();
+      openItem(p.id);
     });
   }
 
@@ -190,6 +191,21 @@ export function BillForm({
     });
     setProdQ("");
     setNpError("");
+    openItem(p.id);
+  }
+
+  /** Opens an item for quantity/unit/rate, with the cursor in its quantity box. */
+  function openItem(productId: number) {
+    setEditing(productId);
+    requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(`[data-line="${productId}"]`);
+      card?.scrollIntoView({ behavior: "smooth", block: "start" });
+      card?.querySelector<HTMLInputElement>("input[aria-label=quantity], input[aria-label='amount in rupees']")?.focus({ preventScroll: true });
+    });
+  }
+  /** "Add": folds the open item and goes back to the product search for the next one. */
+  function finishItem() {
+    setEditing(null);
     backToSearch();
   }
 
@@ -254,13 +270,16 @@ export function BillForm({
     const auto = lineAmount(l.qty || 0, rate, l.byAmount ? l.typed : null);
     return { extra, rate, auto, amount: l.override ?? auto };
   };
-  const removeLine = (i: number) => setLines((ls) => ls.filter((_, j) => j !== i));
+  const removeLine = (i: number) => {
+    if (lines[i]?.productId === editing) setEditing(null);
+    setLines((ls) => ls.filter((_, j) => j !== i));
+  };
 
   // Totals & payment
   const [discount, setDiscount] = useState(0);
   const [mode, setMode] = useState<BillInput["paymentMode"]>("cash");
   const [paid, setPaid] = useState(0);
-  const [delivery, setDelivery] = useState<BillInput["delivery"]>(wa ? "home" : "pickup");
+  const [delivery, setDelivery] = useState<BillInput["delivery"]>("home");
   const [notes, setNotes] = useState("");
   const subtotal = round2(lines.reduce((s, l) => s + calc(l).amount, 0));
   const total = round2(subtotal - (canEditRate ? discount : 0));
@@ -297,6 +316,7 @@ export function BillForm({
     });
   }
 
+  const openLine = lines.find((l) => l.productId === editing) ?? null;
   const inCart = new Set(lines.map((l) => l.productId));
   const quick = frequent.map((id) => productById.get(id)).filter((p): p is Product => !!p && !inCart.has(p.id)).slice(0, 8);
   const seg = (on: boolean) => `seg-btn ${on ? "seg-dark" : ""}`;
@@ -514,8 +534,38 @@ export function BillForm({
             const size = packSize(p, l.pack);
             const { extra, rate, auto, amount } = calc(l);
             const overridden = l.override !== null;
+            if (l.productId !== editing) {
+              // Folded row: tap to open again.
+              return (
+                <div
+                  key={l.productId}
+                  data-line={l.productId}
+                  className={`card flex items-center gap-2 py-3 ${changed || overridden ? "ring-[1.5px] ring-inset ring-purple-300" : ""} ${needsRate ? "ring-[1.5px] ring-inset ring-amber-500" : ""}`}
+                >
+                  <button className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" onClick={() => setEditing(l.productId)} aria-label={`${t("edit")} ${pname(p, lang)}`}>
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{pname(p, lang)}</span>
+                      <span className="block text-[13px] text-muted">
+                        {qtyUnit(l.qty, unit, lang)} × {money(l.price)}/{unitLabel(unit, lang)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="amount text-lg">{money(amount)}</span>
+                      <Icon name="edit" size={18} className="text-muted" />
+                    </span>
+                  </button>
+                  <button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted" onClick={() => removeLine(i)} aria-label={t("cancel")}>
+                    <Icon name="x" size={18} />
+                  </button>
+                </div>
+              );
+            }
             return (
-              <div key={l.productId} className={`card space-y-3 ${changed || overridden ? "ring-[1.5px] ring-inset ring-purple-300" : ""}`}>
+              <div
+                key={l.productId}
+                data-line={l.productId}
+                className={`card scroll-mt-20 space-y-3 ring-2 ring-inset ring-brand-500 ${changed || overridden ? "ring-purple-400" : ""}`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-lg font-semibold leading-tight">{pname(p, lang)}</div>
@@ -700,10 +750,22 @@ export function BillForm({
         <input className="input" placeholder={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </section>
 
-      {/* Checkout bar (above the bottom tabs); hidden while the new-product form is open so it can't cover it */}
+      {/* Bottom bar (above the tabs): "Add" while an item is open, otherwise the total and "Save bill".
+          Hidden while the new-product form is open; that form has its own buttons. */}
       <div className={`fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-10 ${np ? "hidden" : ""}`}>
         <div className="mx-auto max-w-2xl rounded-t-3xl bg-white px-4 pb-3 pt-3 shadow-[0_-6px_20px_rgba(28,34,48,0.08)]">
           {error && <p className="mb-2 rounded-xl bg-red-600 p-2 text-center text-sm font-semibold text-white">{error}</p>}
+          {openLine ? (
+            <div className="flex items-center gap-3">
+              <div className="min-w-0">
+                <div className="truncate text-[13px] text-muted">{pname(productById.get(openLine.productId)!, lang)}</div>
+                <div className="amount text-[28px] font-extrabold leading-none">{money(calc(openLine).amount)}</div>
+              </div>
+              <button className="btn-green min-h-[56px] flex-1 rounded-[18px] font-display text-lg" onClick={finishItem}>
+                <Icon name="check" size={22} /> {t("addItem")}
+              </button>
+            </div>
+          ) : (
           <div className="flex items-center gap-3">
             <div>
               <div className="text-[13px] text-muted">
@@ -716,6 +778,7 @@ export function BillForm({
               {pending ? t("saving") : t("saveBill")}
             </button>
           </div>
+          )}
         </div>
       </div>
     </div>
