@@ -10,7 +10,7 @@ const LINE = "--------------------------------";
 
 /**
  * WhatsApp text of a bill, laid out like the printed bill without the shop header and footer:
- * bill details, one line per item (Hindi name / English name · quantity · amount), totals.
+ * bill details, one line per item (Hindi name / English name · quantity in Hindi only · amount), totals.
  * Uses WhatsApp *bold*.
  */
 export function billText(b: Row, items: Row[], s: Record<string, string>) {
@@ -26,7 +26,7 @@ export function billText(b: Row, items: Row[], s: Record<string, string>) {
     b.notes,
     LINE,
     // One line per item, like a row of the printed bill: item · quantity · amount
-    ...items.map((i) => `*${hiName(i)}* / ${i.name} · ${lineQty(i.qty, i.unit, i.pack_count, "hi")} / ${lineQty(i.qty, i.unit, i.pack_count, "en")} · *${money(i.amount)}*`),
+    ...items.map((i) => `*${hiName(i)}* / ${i.name} · ${lineQty(i.qty, i.unit, i.pack_count, "hi")} · *${money(i.amount)}*`),
     LINE,
     // Totals
     num(b.discount) > 0 && `${bi("subtotal")}: ${money(b.subtotal)}`,
