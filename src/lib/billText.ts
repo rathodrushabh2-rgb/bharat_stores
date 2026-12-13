@@ -26,9 +26,6 @@ export function billText(b: Row, items: Row[], s: Record<string, string>) {
     b.delivery === "home" ? bi("home_delivery") : bi("pickup"),
     b.notes,
     LINE,
-    // Items
-    `${bi("item")} · ${bi("qty")} · ${bi("amount")}`,
-    LINE,
     // One line per item, like a row of the printed bill: item · quantity · amount
     ...items.map((i) => `*${hiName(i)}* / ${i.name} · ${qtyUnit(i.qty, i.unit, "hi")} / ${qtyUnit(i.qty, i.unit, "en")} · *${money(i.amount)}*`),
     LINE,
