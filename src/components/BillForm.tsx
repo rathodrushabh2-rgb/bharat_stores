@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createBill, getLastRates, type BillInput, type LastRates } from "@/app/actions/bills";
 import { quickAddProduct } from "@/app/actions/products";
 import { toHindi } from "@/lib/hindi";
@@ -135,22 +135,44 @@ export function BillForm({
       setProductList((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
       setNp(null);
       // productById is rebuilt on the next render, so add the line with the product we already have.
-      setLines((ls) =>
-        ls.some((l) => l.productId === p.id) ? ls : [...ls, { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null }],
-      );
+      setLines((ls) => [
+        { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null },
+        ...ls.filter((l) => l.productId !== p.id),
+      ]);
       setProdQ("");
       if (res.existed) setNpError(t("productExists"));
+      backToSearch();
     });
   }
 
+  /** Newest item goes to the top; adding an item already in the bill adds 1 more and moves it to the top. */
   function addProduct(p: Product) {
     setLines((ls) => {
-      const i = ls.findIndex((l) => l.productId === p.id);
-      if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: round3(l.qty + (l.small ? 0.1 : 1)), byAmount: false, typed: null, override: null } : l));
-      return [...ls, { productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null }];
+      const old = ls.find((l) => l.productId === p.id);
+      const line: Line = old
+        ? { ...old, qty: round3(old.qty + (old.small ? 0.1 : 1)), byAmount: false, typed: null, override: null }
+        : { productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null };
+      return [line, ...ls.filter((l) => l.productId !== p.id)];
     });
     setProdQ("");
+    setNpError("");
+    backToSearch();
   }
+
+  // After an item is added, bring the product search back into view, ready for the next item.
+  const searchSection = useRef<HTMLElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  function backToSearch() {
+    requestAnimationFrame(() => {
+      searchSection.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      searchInput.current?.focus({ preventScroll: true });
+    });
+  }
+  // The new-product form scrolls into view when it opens.
+  const npCard = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (np) npCard.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [np !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   const updateLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   /** Typed quantity: leaves "weigh by ₹" and drops any manual amount. */
   const setQty = (i: number, qty: number) => updateLine(i, { qty, typed: null, override: null });
@@ -192,7 +214,8 @@ export function BillForm({
       const res = await createBill({
         customerId,
         newCustomer: !customerId && showNew ? nc : null,
-        items: lines.map((l) => ({
+        // The screen shows the newest item first; the bill keeps the order items were added.
+        items: [...lines].reverse().map((l) => ({
           productId: l.productId,
           qty: round3(l.qty),
           price: l.price,
@@ -302,10 +325,16 @@ export function BillForm({
       </section>
 
       {/* Search + quick add */}
-      <section className="space-y-2.5">
+      <section ref={searchSection} className="scroll-mt-20 space-y-2.5">
         <label className="input flex items-center gap-2">
           <Icon name="search" size={20} className="shrink-0 text-muted" />
-          <input className="w-full bg-transparent outline-none" placeholder={t("searchProducts")} value={prodQ} onChange={(e) => setProdQ(e.target.value)} />
+          <input
+            ref={searchInput}
+            className="w-full bg-transparent outline-none"
+            placeholder={t("searchProducts")}
+            value={prodQ}
+            onChange={(e) => setProdQ(e.target.value)}
+          />
         </label>
         {prodResults.length > 0 && (
           <div className="card divide-y divide-ground p-1.5">
@@ -331,7 +360,7 @@ export function BillForm({
           </button>
         )}
         {np && (
-          <div className="card space-y-3 ring-[1.5px] ring-inset ring-brand-500">
+          <div ref={npCard} className="card space-y-3 ring-[1.5px] ring-inset ring-brand-500">
             <div className="flex items-center justify-between">
               <span className="h2">{t("newProduct")}</span>
               <button className="flex h-10 w-10 items-center justify-center rounded-xl text-muted" onClick={() => setNp(null)} aria-label={t("cancel")}>
@@ -378,9 +407,14 @@ export function BillForm({
                 </select>
               </div>
             </div>
-            <button className="btn-primary w-full" disabled={npPending || !np.name.trim() || !(Number(np.price) > 0)} onClick={saveNewProduct}>
-              {npPending ? t("saving") : t("addToBill")}
-            </button>
+            <div className="grid grid-cols-[1fr_2fr] gap-2">
+              <button className="btn-secondary" onClick={() => setNp(null)}>
+                {t("cancel")}
+              </button>
+              <button className="btn-primary" disabled={npPending || !np.name.trim() || !(Number(np.price) > 0)} onClick={saveNewProduct}>
+                <Icon name="plus" size={20} /> {npPending ? t("saving") : t("addToBill")}
+              </button>
+            </div>
           </div>
         )}
         {npError && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">{npError}</p>}
@@ -584,8 +618,8 @@ export function BillForm({
         <input className="input" placeholder={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </section>
 
-      {/* Checkout bar (above the bottom tabs) */}
-      <div className="fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-10">
+      {/* Checkout bar (above the bottom tabs); hidden while the new-product form is open so it can't cover it */}
+      <div className={`fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-10 ${np ? "hidden" : ""}`}>
         <div className="mx-auto max-w-2xl rounded-t-3xl bg-white px-4 pb-3 pt-3 shadow-[0_-6px_20px_rgba(28,34,48,0.08)]">
           {error && <p className="mb-2 rounded-xl bg-red-600 p-2 text-center text-sm font-semibold text-white">{error}</p>}
           <div className="flex items-center gap-3">
