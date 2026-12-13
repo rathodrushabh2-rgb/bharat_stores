@@ -4,7 +4,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { StatusButton } from "@/components/StatusButton";
 import { num, sql } from "@/lib/db";
 import { dateTime, money } from "@/lib/format";
-import { pname, qtyUnit, type Key } from "@/lib/i18n";
+import { lineQty, pname, type Key } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
 
 const TABS = ["new", "packed", "delivered", "credit", "all"] as const;
@@ -18,7 +18,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
   const [rows, [counts]] = await Promise.all([
     sql`
       SELECT b.id, b.bill_no, b.cust_name, b.cust_address, b.status, b.total, b.paid, b.payment_mode, b.delivery, b.source, b.created_at,
-             coalesce((SELECT json_agg(json_build_object('name', i.name, 'name_hi', i.name_hi, 'qty', i.qty, 'unit', i.unit) ORDER BY i.id)
+             coalesce((SELECT json_agg(json_build_object('name', i.name, 'name_hi', i.name_hi, 'qty', i.qty, 'unit', i.unit, 'pack_count', i.pack_count) ORDER BY i.id)
                        FROM bill_items i WHERE i.bill_id = b.id), '[]') AS items
       FROM bills b
       WHERE CASE ${status}
@@ -62,7 +62,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
       {rows.length === 0 && <p className="card muted">{t("none")}</p>}
       {rows.map((b) => {
         const due = num(b.total) - num(b.paid);
-        const items = b.items as { name: string; name_hi: string | null; qty: string; unit: string }[];
+        const items = b.items as { name: string; name_hi: string | null; qty: string; unit: string; pack_count: number }[];
         return (
           <article key={b.id} className={`card space-y-3 ${b.status === "new" ? "ring-2 ring-green-600/70" : ""}`}>
             <Link href={`/bills/${b.id}`} className="flex items-start justify-between gap-3">
@@ -96,7 +96,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                   {items.slice(0, 6).map((i, n) => (
                     <div key={n} className="flex justify-between gap-2">
                       <span className="truncate">{pname(i, lang)}</span>
-                      <span className="shrink-0 font-semibold">{qtyUnit(i.qty, i.unit, lang)}</span>
+                      <span className="shrink-0 font-semibold">{lineQty(i.qty, i.unit, i.pack_count, lang)}</span>
                     </div>
                   ))}
                   {items.length > 6 && <div className="text-muted">+{items.length - 6}</div>}

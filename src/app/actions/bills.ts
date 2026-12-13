@@ -16,7 +16,8 @@ export type BillInput = {
    * price is the base rate; the server adds the small-quantity extra.
    * amount: money typed for "weigh by ₹" lines, or a manual amount when amountOverride is set.
    */
-  items: { productId: number; qty: number; price: number; amount?: number | null; amountOverride?: boolean; pack?: Pack | null }[];
+  /** count: how many packs of this quantity ("1 kg × 10"), 1 by default. */
+  items: { productId: number; qty: number; price: number; amount?: number | null; amountOverride?: boolean; pack?: Pack | null; count?: number }[];
   discount: number;
   paymentMode: "cash" | "upi" | "credit" | "partial";
   paid: number;
@@ -104,9 +105,24 @@ export async function createBill(input: BillInput): Promise<{ error: string } | 
       baseQty = qty;
     }
     const price = round2(base + extra);
+    // Number of packs (loose items only); amount and stock are per pack × count.
+    const count = !pack && Number.isInteger(Number(l.count)) && Number(l.count) > 1 ? Math.min(Number(l.count), 9999) : 1;
     const overridden = canEditRate && !!l.amountOverride && Number.isFinite(l.amount) && (l.amount as number) >= 0;
-    const amount = overridden ? round2(l.amount as number) : lineAmount(qty, price, l.amount);
-    items.push({ product_id: p.id, name: p.name, name_hi: hiName(p), unit, qty, base_qty: baseQty, price, list_price: listPrice, small_qty_extra: extra, amount, overridden });
+    const amount = overridden ? round2(l.amount as number) : round2(lineAmount(qty, price, l.amount) * count);
+    items.push({
+      product_id: p.id,
+      name: p.name,
+      name_hi: hiName(p),
+      unit,
+      qty,
+      pack_count: count,
+      base_qty: round3(baseQty * count),
+      price,
+      list_price: listPrice,
+      small_qty_extra: extra,
+      amount,
+      overridden,
+    });
   }
 
   const subtotal = round2(items.reduce((s, i) => s + i.amount, 0));
@@ -155,10 +171,10 @@ export async function createBill(input: BillInput): Promise<{ error: string } | 
         VALUES (${customerId}, ${cust?.name ?? null}, ${cust?.phone ?? null}, ${cust?.address ?? null}, ${delivery}, ${subtotal}, ${discount}, ${total},
                 ${paid}, ${input.paymentMode}, ${source}, ${notes}, ${me.id})
         RETURNING id, bill_no`,
-    sql`INSERT INTO bill_items (bill_id, product_id, name, name_hi, unit, qty, base_qty, price, list_price, small_qty_extra, amount)
-        SELECT ${LAST_BILL}, x.product_id, x.name, x.name_hi, x.unit, x.qty, x.base_qty, x.price, x.list_price, x.small_qty_extra, x.amount
+    sql`INSERT INTO bill_items (bill_id, product_id, name, name_hi, unit, qty, pack_count, base_qty, price, list_price, small_qty_extra, amount)
+        SELECT ${LAST_BILL}, x.product_id, x.name, x.name_hi, x.unit, x.qty, x.pack_count, x.base_qty, x.price, x.list_price, x.small_qty_extra, x.amount
         FROM jsonb_to_recordset(${itemsJson}::jsonb)
-          AS x(product_id int, name text, name_hi text, unit text, qty numeric, base_qty numeric, price numeric, list_price numeric,
+          AS x(product_id int, name text, name_hi text, unit text, qty numeric, pack_count int, base_qty numeric, price numeric, list_price numeric,
                small_qty_extra numeric, amount numeric)`,
     // Stock moves in the product's own unit (kg/litre/...); tins and packets count by their size.
     sql`UPDATE products p SET stock = p.stock - x.qty, updated_at = now()
@@ -198,7 +214,7 @@ export async function createBill(input: BillInput): Promise<{ error: string } | 
             .map((i) => ({ name: i.name, list: i.list_price, billed: round2(i.price - i.small_qty_extra) })),
           amount_overrides: items
             .filter((i) => i.overridden)
-            .map((i) => ({ name: i.name, qty: i.qty, calculated: round2(i.qty * i.price), billed: i.amount })),
+            .map((i) => ({ name: i.name, qty: i.qty, calculated: round2(i.qty * i.price * i.pack_count), billed: i.amount })),
         })}::jsonb)`,
   ]);
 

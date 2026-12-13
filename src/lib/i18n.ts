@@ -204,6 +204,7 @@ const en = {
   quietHours: "Quiet hours (no checking for orders)",
   quietFrom: "From (hour, 0-23)",
   quietTo: "To (hour, 0-23)",
+  packCount: "No. of packs",
   addItem: "Add",
   errNoPackRate: "No tin/packet rate set for this item — ask the owner",
   tin: "Tin",
@@ -489,6 +490,7 @@ const hi: Record<Key, string> = {
   quietHours: "रात का समय (ऑर्डर चेक नहीं होंगे)",
   quietFrom: "से (घंटा, 0-23)",
   quietTo: "तक (घंटा, 0-23)",
+  packCount: "कितने पैकेट",
   addItem: "जोड़ें",
   errNoPackRate: "इस सामान का टिन/पैकेट भाव नहीं है — मालिक से पूछें",
   tin: "टिन",
@@ -613,6 +615,12 @@ export function pname(p: { [k: string]: any }, lang: Lang): string {
 
 /** Units that can also be entered/shown in thousandths (kg ↔ g, litre ↔ ml). */
 export const SMALL_UNIT: Record<string, string> = { kg: "g", litre: "ml" };
+
+/** Bill line quantity: "1 किलो × 10" for 10 packs of 1 kg; the "× n" only shows when there is more than one pack. */
+export function lineQty(qty: number | string, unit: string, count: number | string | null | undefined, lang: Lang) {
+  const n = Number(count ?? 1);
+  return qtyUnit(qty, unit, lang) + (n > 1 ? ` × ${n}` : "");
+}
 
 /** "300 ग्राम" for 0.3 kg, "2 किलो" for 2 kg. */
 export function qtyUnit(qty: number | string, unit: string, lang: Lang) {

@@ -104,6 +104,8 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS pkt_price NUMERIC(12,2);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS pkt_size NUMERIC(12,3);
 -- For tin/packet lines: quantity in the product's own unit, used for stock (0 when the size is unknown).
 ALTER TABLE bill_items ADD COLUMN IF NOT EXISTS base_qty NUMERIC(12,3);
+-- "1 kg × 10 packets": qty is per pack, pack_count how many packs (amount and stock use qty × pack_count).
+ALTER TABLE bill_items ADD COLUMN IF NOT EXISTS pack_count INT NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS stock_moves (
   id          SERIAL PRIMARY KEY,

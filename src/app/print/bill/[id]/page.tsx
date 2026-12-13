@@ -3,7 +3,7 @@ import { PrintControls } from "@/components/PrintControls";
 import { requireUser } from "@/lib/auth";
 import { getSettings, num, sql } from "@/lib/db";
 import { dateTime, money } from "@/lib/format";
-import { hiName, qtyUnit, translator, type Key } from "@/lib/i18n";
+import { hiName, lineQty, translator, type Key } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 
 export const dynamic = "force-dynamic";
@@ -110,8 +110,8 @@ function BillCopy({ b, items, s, small, wide, width, label, due }: { b: Row2; it
                 <div className="text-[0.85em]">{i.name}</div>
               </td>
               <td className="whitespace-nowrap py-0.5 text-right">
-                {qtyUnit(i.qty, i.unit, "hi")}
-                <div className="text-[0.85em]">{qtyUnit(i.qty, i.unit, "en")}</div>
+                {lineQty(i.qty, i.unit, i.pack_count, "hi")}
+                <div className="text-[0.85em]">{lineQty(i.qty, i.unit, i.pack_count, "en")}</div>
               </td>
               <td className="py-0.5 text-right">{money(i.amount)}</td>
             </tr>

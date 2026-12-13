@@ -1,6 +1,6 @@
 import { num, type Row } from "./db";
 import { dateTime, money } from "./format";
-import { hiName, qtyUnit, translator, type Key } from "./i18n";
+import { hiName, lineQty, translator, type Key } from "./i18n";
 
 const hi = translator("hi");
 const en = translator("en");
@@ -23,11 +23,10 @@ export function billText(b: Row, items: Row[], s: Record<string, string>) {
     b.status === "cancelled" && `*** ${bi("st_cancelled")} ***`,
     b.cust_name && `${bi("customer")}: *${b.cust_name}*${b.cust_phone ? ` ${b.cust_phone}` : ""}`,
     b.cust_address && `${bi("address")}: ${b.cust_address}`,
-    b.delivery === "home" ? bi("home_delivery") : bi("pickup"),
     b.notes,
     LINE,
     // One line per item, like a row of the printed bill: item · quantity · amount
-    ...items.map((i) => `*${hiName(i)}* / ${i.name} · ${qtyUnit(i.qty, i.unit, "hi")} / ${qtyUnit(i.qty, i.unit, "en")} · *${money(i.amount)}*`),
+    ...items.map((i) => `*${hiName(i)}* / ${i.name} · ${lineQty(i.qty, i.unit, i.pack_count, "hi")} / ${lineQty(i.qty, i.unit, i.pack_count, "en")} · *${money(i.amount)}*`),
     LINE,
     // Totals
     num(b.discount) > 0 && `${bi("subtotal")}: ${money(b.subtotal)}`,

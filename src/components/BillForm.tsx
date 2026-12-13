@@ -6,7 +6,7 @@ import { createBill, getLastRates, type BillInput, type LastRates, type Pack } f
 import { quickAddProduct } from "@/app/actions/products";
 import { toHindi } from "@/lib/hindi";
 import { money, qty as fmtQty } from "@/lib/format";
-import { pname, qtyUnit, SMALL_UNIT, translator, unitLabel, UNITS, type Lang } from "@/lib/i18n";
+import { lineQty, pname, qtyUnit, SMALL_UNIT, translator, unitLabel, UNITS, type Lang } from "@/lib/i18n";
 import { Icon } from "./Icon";
 import { lineAmount, qtyForAmount, rateKey, smallQtyExtra, type SmallQtyRule } from "@/lib/pricing";
 
@@ -40,6 +40,8 @@ type Line = {
   override: number | null;
   /** Sold as tins/packets: qty counts them and price is per tin/packet. */
   pack: Pack | null;
+  /** How many packs of this quantity ("1 kg × 10"); 1 by default, loose items only. */
+  count: number;
 };
 
 /** List price for the way the item is sold (null: no tin/packet price set yet). */
@@ -171,7 +173,7 @@ export function BillForm({
       setNp(null);
       // productById is rebuilt on the next render, so add the line with the product we already have.
       setLines((ls) => [
-        { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null, pack: null },
+        { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null, pack: null, count: 1 },
         ...ls.filter((l) => l.productId !== p.id),
       ]);
       setProdQ("");
@@ -186,7 +188,7 @@ export function BillForm({
       const old = ls.find((l) => l.productId === p.id);
       const line: Line = old
         ? { ...old, qty: round3(old.qty + (old.small ? 0.1 : 1)), byAmount: false, typed: null, override: null }
-        : { productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null, pack: null };
+        : { productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null, pack: null, count: 1 };
       return [line, ...ls.filter((l) => l.productId !== p.id)];
     });
     setProdQ("");
@@ -265,7 +267,7 @@ export function BillForm({
       ls.map((l, j) => {
         if (j !== i || l.pack === pack) return l;
         const p = productById.get(l.productId)!;
-        return { ...l, pack, qty: 1, price: rateFor(p, oldOn, pack, 0), small: false, byAmount: false, typed: null, override: null };
+        return { ...l, pack, qty: 1, count: 1, price: rateFor(p, oldOn, pack, 0), small: false, byAmount: false, typed: null, override: null };
       }),
     );
   }
@@ -275,7 +277,8 @@ export function BillForm({
     const p = productById.get(l.productId)!;
     const extra = l.pack ? 0 : smallQtyExtra(p.unit, l.qty || 0, rule);
     const rate = round2(l.price + extra);
-    const auto = lineAmount(l.qty || 0, rate, l.byAmount ? l.typed : null);
+    const packs = l.pack ? 1 : l.count || 1;
+    const auto = round2(lineAmount(l.qty || 0, rate, l.byAmount ? l.typed : null) * packs);
     return { extra, rate, auto, amount: l.override ?? auto };
   };
   const removeLine = (i: number) => {
@@ -311,6 +314,7 @@ export function BillForm({
           amount: l.override ?? (l.byAmount ? l.typed : null),
           amountOverride: l.override !== null,
           pack: l.pack,
+          count: l.pack ? 1 : l.count,
         })),
         discount,
         paymentMode: mode,
@@ -556,7 +560,7 @@ export function BillForm({
                     <span className="min-w-0">
                       <span className="block truncate font-semibold">{pname(p, lang)}</span>
                       <span className="block text-[13px] text-muted">
-                        {qtyUnit(l.qty, unit, lang)} × {money(l.price)}/{unitLabel(unit, lang)}
+                        {lineQty(l.qty, unit, l.pack ? 1 : l.count, lang)} × {money(l.price)}/{unitLabel(unit, lang)}
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
@@ -659,6 +663,34 @@ export function BillForm({
                   )}
                 </div>
 
+                {smallUnit && !l.pack && (
+                  // "1 kg × 10 packets": how many packs of this quantity
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 text-sm text-muted">{t("packCount")}</span>
+                    <button
+                      className="btn-secondary w-11 shrink-0 px-0 text-xl"
+                      onClick={() => updateLine(i, { count: Math.max(1, (l.count || 1) - 1), override: null })}
+                      aria-label="packs −"
+                    >
+                      −
+                    </button>
+                    <input
+                      className="input w-20 px-1 text-center text-lg font-semibold"
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      step="1"
+                      value={l.count}
+                      onChange={(e) => updateLine(i, { count: Math.max(1, Math.floor(Number(e.target.value) || 1)), override: null })}
+                      aria-label="packs"
+                      enterKeyHint="done"
+                      onKeyDown={enterAdds}
+                    />
+                    <button className="btn-secondary w-11 shrink-0 px-0 text-xl" onClick={() => updateLine(i, { count: (l.count || 1) + 1, override: null })} aria-label="packs +">
+                      +
+                    </button>
+                  </div>
+                )}
                 {!l.pack && l.byAmount && l.qty > 0 && (
                   <div className="rounded-xl bg-green-50 px-3 py-2 text-[15px] font-semibold text-green-700">= {qtyUnit(l.qty, p.unit, lang)}</div>
                 )}
