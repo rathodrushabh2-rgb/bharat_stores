@@ -9,21 +9,14 @@ const bi = (k: Key) => `${hi(k)} / ${en(k)}`;
 const LINE = "--------------------------------";
 
 /**
- * WhatsApp text of a bill, laid out like the printed bill: shop header, bill details,
- * items (Hindi name, English name, quantity in both languages, amount), totals, footer.
+ * WhatsApp text of a bill, laid out like the printed bill without the shop header and footer:
+ * bill details, one line per item (Hindi name / English name · quantity · amount), totals.
  * Uses WhatsApp *bold*.
  */
 export function billText(b: Row, items: Row[], s: Record<string, string>) {
   const due = num(b.total) - num(b.paid);
   const credit = due > 0 && b.status !== "cancelled";
   const out: (string | false | null | undefined)[] = [
-    // Shop
-    `*${s.shop_name_hi || s.shop_name}*`,
-    s.shop_name_hi && s.shop_name && `*${s.shop_name}*`,
-    s.shop_address,
-    s.shop_phone,
-    s.gstin && `GSTIN: ${s.gstin}`,
-    LINE,
     // Bill details
     `*${bi("billNo")} ${b.bill_no}*`,
     dateTime(b.created_at),
@@ -36,12 +29,8 @@ export function billText(b: Row, items: Row[], s: Record<string, string>) {
     // Items
     `${bi("item")} · ${bi("qty")} · ${bi("amount")}`,
     LINE,
-    ...items.flatMap((i, n) => [
-      n > 0 && "· · · · · · · · · · · · · · · ·",
-      `*${hiName(i)}*`,
-      i.name,
-      `${qtyUnit(i.qty, i.unit, "hi")} / ${qtyUnit(i.qty, i.unit, "en")} → *${money(i.amount)}*`,
-    ]),
+    // One line per item, like a row of the printed bill: item · quantity · amount
+    ...items.map((i) => `*${hiName(i)}* / ${i.name} · ${qtyUnit(i.qty, i.unit, "hi")} / ${qtyUnit(i.qty, i.unit, "en")} · *${money(i.amount)}*`),
     LINE,
     // Totals
     num(b.discount) > 0 && `${bi("subtotal")}: ${money(b.subtotal)}`,
@@ -49,10 +38,6 @@ export function billText(b: Row, items: Row[], s: Record<string, string>) {
     `*${bi("total")}: ${money(b.total)}*`,
     `${bi("paid")} (${hi(b.payment_mode as Key)} / ${en(b.payment_mode as Key)}): ${money(b.paid)}`,
     credit && `*${bi("due")}: ${money(due)}*`,
-    LINE,
-    // Footer
-    s.bill_footer,
-    "Thank you! Visit again.",
   ];
   return out.filter((l): l is string => typeof l === "string" && l.trim() !== "").join("\n");
 }
