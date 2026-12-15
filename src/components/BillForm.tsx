@@ -31,6 +31,8 @@ type Customer = { id: number; name: string; phone: string | null; address: strin
  * override: amount typed by hand for this line; the weight stays as it is.
  */
 type Line = {
+  /** This line's own id: the same product can be on the bill more than once. */
+  uid: number;
   productId: number;
   qty: number;
   price: number;
@@ -43,6 +45,9 @@ type Line = {
   /** How many packs of this quantity ("1 kg × 10"); 1 by default, loose items only. */
   count: number;
 };
+
+let lastUid = 0;
+const newUid = () => ++lastUid;
 
 /** List price for the way the item is sold (null: no tin/packet price set yet). */
 function listFor(p: Product, pack: Pack | null): number | null {
@@ -172,35 +177,34 @@ export function BillForm({
       setProductList((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
       setNp(null);
       // productById is rebuilt on the next render, so add the line with the product we already have.
+      const uid = newUid();
       setLines((ls) => [
-        { productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null, pack: null, count: 1 },
-        ...ls.filter((l) => l.productId !== p.id),
+        { uid, productId: p.id, qty: 1, price: p.price, small: false, byAmount: false, typed: null, override: null, pack: null, count: 1 },
+        ...ls,
       ]);
       setProdQ("");
       if (res.existed) setNpError(t("productExists"));
-      openItem(p.id);
+      openItem(uid);
     });
   }
 
-  /** Newest item goes to the top; adding an item already in the bill adds 1 more and moves it to the top. */
+  /** Newest item goes to the top. An item already in the bill gets a separate new line (e.g. 1 kg and 500 g of sugar). */
   function addProduct(p: Product) {
-    setLines((ls) => {
-      const old = ls.find((l) => l.productId === p.id);
-      const line: Line = old
-        ? { ...old, qty: round3(old.qty + (old.small ? 0.1 : 1)), byAmount: false, typed: null, override: null }
-        : { productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null, pack: null, count: 1 };
-      return [line, ...ls.filter((l) => l.productId !== p.id)];
-    });
+    const uid = newUid();
+    setLines((ls) => [
+      { uid, productId: p.id, qty: 1, price: rateFor(p, oldOn), small: false, byAmount: false, typed: null, override: null, pack: null, count: 1 },
+      ...ls,
+    ]);
     setProdQ("");
     setNpError("");
-    openItem(p.id);
+    openItem(uid);
   }
 
   /** Opens an item for quantity/unit/rate, with the cursor in its quantity box. */
-  function openItem(productId: number) {
-    setEditing(productId);
+  function openItem(uid: number) {
+    setEditing(uid);
     requestAnimationFrame(() => {
-      const card = document.querySelector<HTMLElement>(`[data-line="${productId}"]`);
+      const card = document.querySelector<HTMLElement>(`[data-line="${uid}"]`);
       card?.scrollIntoView({ behavior: "smooth", block: "start" });
       card?.querySelector<HTMLInputElement>("input[aria-label=quantity], input[aria-label='amount in rupees']")?.focus({ preventScroll: true });
     });
@@ -282,7 +286,7 @@ export function BillForm({
     return { extra, rate, auto, amount: l.override ?? auto };
   };
   const removeLine = (i: number) => {
-    if (lines[i]?.productId === editing) setEditing(null);
+    if (lines[i]?.uid === editing) setEditing(null);
     setLines((ls) => ls.filter((_, j) => j !== i));
   };
 
@@ -328,11 +332,11 @@ export function BillForm({
     });
   }
 
-  const openLine = lines.find((l) => l.productId === editing) ?? null;
+  const openLine = lines.find((l) => l.uid === editing) ?? null;
   // Height of the on-screen keyboard (0 when closed), so the bottom bar can sit just above it.
   const keyboard = useKeyboardInset();
-  const inCart = new Set(lines.map((l) => l.productId));
-  const quick = frequent.map((id) => productById.get(id)).filter((p): p is Product => !!p && !inCart.has(p.id)).slice(0, 8);
+  // Chips stay even when the item is already on the bill: tapping one again adds another line.
+  const quick = frequent.map((id) => productById.get(id)).filter((p): p is Product => !!p).slice(0, 8);
   const seg = (on: boolean) => `seg-btn ${on ? "seg-dark" : ""}`;
 
   return (
@@ -548,15 +552,15 @@ export function BillForm({
             const size = packSize(p, l.pack);
             const { extra, rate, auto, amount } = calc(l);
             const overridden = l.override !== null;
-            if (l.productId !== editing) {
+            if (l.uid !== editing) {
               // Folded row: tap to open again.
               return (
                 <div
-                  key={l.productId}
-                  data-line={l.productId}
+                  key={l.uid}
+                  data-line={l.uid}
                   className={`card flex items-center gap-2 py-3 ${changed || overridden ? "ring-[1.5px] ring-inset ring-purple-300" : ""} ${needsRate ? "ring-[1.5px] ring-inset ring-amber-500" : ""}`}
                 >
-                  <button className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" onClick={() => setEditing(l.productId)} aria-label={`${t("edit")} ${pname(p, lang)}`}>
+                  <button className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" onClick={() => setEditing(l.uid)} aria-label={`${t("edit")} ${pname(p, lang)}`}>
                     <span className="min-w-0">
                       <span className="block truncate font-semibold">{pname(p, lang)}</span>
                       <span className="block text-[13px] text-muted">
@@ -576,8 +580,8 @@ export function BillForm({
             }
             return (
               <div
-                key={l.productId}
-                data-line={l.productId}
+                key={l.uid}
+                data-line={l.uid}
                 className={`card scroll-mt-20 space-y-3 ring-2 ring-inset ring-brand-500 ${changed || overridden ? "ring-purple-400" : ""}`}
               >
                 <div className="flex items-start justify-between gap-2">

@@ -90,7 +90,8 @@ export async function createBill(input: BillInput): Promise<{ error: string } | 
         // First time sold this way: the rate typed on the bill becomes the list rate.
         if (!canEditRate) return { error: `${t("errNoPackRate")}: ${p.name}` };
         if (!(wanted && wanted > 0)) return { error: `${t("errPrice")}: ${p.name}` };
-        newPackRates.push({ id: p.id, col, price: wanted, name: p.name });
+        // The same item can be on the bill more than once; the first line sets the rate.
+        if (!newPackRates.some((r) => r.id === p.id && r.col === col)) newPackRates.push({ id: p.id, col, price: wanted, name: p.name });
       }
       unit = pack;
       listPrice = packList ?? wanted!;
