@@ -74,6 +74,7 @@ export function BillForm({
   lang,
   initialCustomerId,
   wa,
+  repeat,
 }: {
   products: Product[];
   /** Product ids sold most often, for the quick-add chips. */
@@ -85,6 +86,13 @@ export function BillForm({
   lang: Lang;
   initialCustomerId?: number | null;
   wa?: { id: number; body: string; from_name: string | null; from_phone: string | null } | null;
+  /** "Repeat order": an old bill's items to start from (at today's rates), oldest first. */
+  repeat?: {
+    billNo: number;
+    delivery: "home" | "pickup";
+    items: { productId: number; qty: number; pack: Pack | null; count: number }[];
+    skipped: string[];
+  } | null;
 }) {
   const t = translator(lang);
   const router = useRouter();
@@ -148,7 +156,18 @@ export function BillForm({
   }
 
   // Items. One item at a time is open for editing; the rest are folded into one-line rows.
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<Line[]>(() =>
+    (repeat?.items ?? [])
+      .filter((i) => productById.has(i.productId))
+      .map((i, n): Line => {
+        const p = productById.get(i.productId)!;
+        const pack = i.pack && SMALL_UNIT[p.unit] ? i.pack : null;
+        const small = !pack && !!SMALL_UNIT[p.unit] && i.qty > 0 && i.qty < 1;
+        // Fixed negative ids (not newUid) so the server and the phone render the same ids.
+        return { uid: -(n + 1), productId: p.id, qty: i.qty, price: listFor(p, pack) ?? 0, small, byAmount: false, typed: null, override: null, pack, count: pack ? 1 : i.count };
+      })
+      .reverse(), // newest on top, like items added by hand
+  );
   const [editing, setEditing] = useState<number | null>(null);
   const [prodQ, setProdQ] = useState("");
   const prodResults = useMemo(() => {
@@ -294,7 +313,7 @@ export function BillForm({
   const [discount, setDiscount] = useState(0);
   const [mode, setMode] = useState<BillInput["paymentMode"]>("cash");
   const [paid, setPaid] = useState(0);
-  const [delivery, setDelivery] = useState<BillInput["delivery"]>("home");
+  const [delivery, setDelivery] = useState<BillInput["delivery"]>(repeat?.delivery ?? "home");
   const [notes, setNotes] = useState("");
   const subtotal = round2(lines.reduce((s, l) => s + calc(l).amount, 0));
   const total = round2(subtotal - (canEditRate ? discount : 0));
@@ -341,6 +360,19 @@ export function BillForm({
 
   return (
     <div className="space-y-4 pb-44">
+      {repeat && (
+        <div className="card border-[1.5px] border-blue-600 bg-blue-50" data-testid="repeat-banner">
+          <div className="flex items-center gap-2 font-semibold text-blue-700">
+            <Icon name="repeat" size={18} /> {t("repeatingBill")} {t("billNo")} {repeat.billNo}
+          </div>
+          <p className="mt-1 text-sm">{t("repeatHint")}</p>
+          {repeat.skipped.length > 0 && (
+            <p className="mt-1 text-sm font-semibold text-red-700">
+              {t("repeatSkipped")}: {repeat.skipped.join(", ")}
+            </p>
+          )}
+        </div>
+      )}
       {wa && (
         <div className="card border-[1.5px] border-green-600 bg-green-50">
           <div className="flex items-center gap-2 text-sm font-semibold text-green-700">

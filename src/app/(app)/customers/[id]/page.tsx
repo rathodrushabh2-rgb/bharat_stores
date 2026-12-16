@@ -15,11 +15,12 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   if (!Number.isInteger(id)) notFound();
   const user = await requireUser();
   const { lang, t } = await getT();
-  const [[c], ledger, settings] = await Promise.all([
+  const [[c], ledger, settings, [lastBill]] = await Promise.all([
     sql`SELECT * FROM customers WHERE id = ${id}`,
     sql`SELECT l.*, u.name AS by, b.bill_no FROM ledger l LEFT JOIN users u ON u.id = l.created_by LEFT JOIN bills b ON b.id = l.bill_id
         WHERE l.customer_id = ${id} ORDER BY l.created_at, l.id`,
     getSettings(),
+    sql`SELECT id, bill_no FROM bills WHERE customer_id = ${id} AND status <> 'cancelled' ORDER BY created_at DESC, id DESC LIMIT 1`,
   ]);
   if (!c) notFound();
 
@@ -103,6 +104,11 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             <Icon name="plus" size={18} /> {t("billLabel")}
           </Link>
         </div>
+        {lastBill && (
+          <Link href={`/bills/new?repeat=${lastBill.id}`} className="btn-secondary btn-sm mt-2 min-h-[48px] w-full">
+            <Icon name="repeat" size={18} /> {t("repeatLastOrder")} ({t("billNo")} {lastBill.bill_no})
+          </Link>
+        )}
       </section>
 
       <section>

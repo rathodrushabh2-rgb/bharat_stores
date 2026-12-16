@@ -125,6 +125,9 @@ export default async function BillPage({ params, searchParams }: { params: Promi
           <Icon name="chat" size={20} /> WhatsApp
         </a>
       </div>
+      <Link href={`/bills/new?repeat=${id}`} className="btn-secondary w-full">
+        <Icon name="repeat" size={20} /> {t("repeatOrder")}
+      </Link>
       <BillActions id={id} status={b.status} isOwner={user.role === "owner"} lang={lang} />
     </div>
   );

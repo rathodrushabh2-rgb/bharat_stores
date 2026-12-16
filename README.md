@@ -26,6 +26,8 @@ Works on any phone browser (Hindi + English) and can be added to the home screen
 | **Price & weight calculator** | Home → **कैलकुलेटर** (or menu). Pick a product (or type any rate): **₹ → वज़न** tells how much to weigh for an amount, **वज़न → ₹** tells the price for a weight. Uses the same small-quantity charge as bills; a ready table shows common amounts. Changes nothing. |
 | **Change a line amount** | Type a different amount in the line's ₹ box (owner; staff only if allowed). The weight stays the same; it is marked and logged. |
 | **Special rates** | On a bill, the rate box can be changed (owner; staff only if allowed in Settings). **पुराने भाव लगाएं** uses the rate this customer paid on their most recent bill for each item. |
+| **Same item twice** | An item can be on a bill more than once (e.g. sugar 1 kg and sugar 500 g); each is its own line. |
+| **Repeat order** | Open an old bill → **फिर से ऑर्डर**, or a customer → **पिछला ऑर्डर दोहराएं**. A new bill opens with the same items, quantities, packs and delivery, at today's rates (tap **पुराने भाव लगाएं** for the customer's old rates). Change, remove or add items, or change the customer, then save. Turned-off or deleted products are left out and named at the top. The old bill is not changed. |
 | **Goods arrive** | Products → item → **माल आया** → quantity. |
 | **Old notebook dues** (owner) | Customer → **बकाया सुधारें / पुराना उधार** → + amount → reason. |
 | **Who did what** (owner) | More → **रिकॉर्ड (ऑडिट)**. |
